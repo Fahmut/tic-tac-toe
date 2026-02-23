@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Tic Tac Toe (AI config before start)</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #f0f0f0;
+      margin: 0;
+      padding: 20px;
+      min-height: 100vh;
+    }
+
+    h1 { margin: 8px 0 12px; }
+
+    .game-container {
+      display: flex;
+      gap: 30px;
+      align-items: flex-start;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(3, 100px);
+      grid-template-rows: repeat(3, 100px);
+      gap: 8px;
+      padding: 12px;
+      background: linear-gradient(145deg, #ffffff, #e6e6e6);
+      border-radius: 12px;
+      box-shadow: 6px 6px 18px #cfcfcf, -6px -6px 18px #ffffff;
+    }
+
+    .cell {
+      width: 100px; height: 100px;
+      display:flex; align-items:center; justify-content:center;
+      font-size:40px; font-weight:700;
+      border-radius:10px; cursor:pointer;
+      background: linear-gradient(145deg,#f7f7f7,#e9e9e9);
+      box-shadow: 4px 4px 8px #d1d1d1, -4px -4px 8px #fff;
+      transition: transform .12s, background .12s, color .12s;
+      user-select: none;
+    }
+    .cell:hover { transform: scale(1.04); }
+
+    /* warna X dan O */
+    .cell.x { color: #2e7d32; } /* hijau */
+    .cell.o { color: #c62828; } /* merah */
+
+    /* highlight kemenangan */
+    .win-x { background: #a5d6a7 !important; color: #1b5e20 !important; box-shadow: 0 0 18px #7cbf6f; }
+    .win-o { background: #ef9a9a !important; color: #b71c1c !important; box-shadow: 0 0 18px #f28a8a; }
+
+    .info-panel {
+      width: 260px;
+      background: #fff;
+      padding: 16px 18px;
+      border-radius: 12px;
+      box-shadow: 6px 6px 18px rgba(0,0,0,0.08);
+      font-size: 15px;
+    }
+    .info-panel h2 { margin: 4px 0 10px; text-align:center; }
+
+    .info-panel p { margin: 8px 0; color:#333; }
+    .info-panel label { display:block; margin-top:8px; color:#555; }
+
+    select, button {
+      margin-top:8px;
+      padding:8px 10px;
+      font-size:14px;
+      border-radius:8px;
+      border:1px solid #ddd;
+      background:#fafafa;
+      cursor:pointer;
+    }
+
+    .controls-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+
+    .bottom-controls { margin-top:18px; }
+    .small-muted { color:#666; font-size:13px; margin-top:6px; }
+
+  </style>
+</head>
+<body>
+  <h1>🎮 Tic Tac Toe</h1>
+
+  <div class="game-container">
+    <div class="board" id="board"></div>
+
+    <div class="info-panel">
+      <h2>Info Game</h2>
+      <p id="status">Status: -</p>
+      <p id="turnIndicator">Giliran: -</p>
+
+      <p>🏆 Skor</p>
+      <p>Player X: <span id="scoreX">0</span></p>
+      <p>Player O / Computer: <span id="scoreO">0</span></p>
+      <p>Seri: <span id="scoreDraw">0</span></p>
+
+      <label for="modeSelect">Mode</label>
+      <select id="modeSelect">
+        <option value="player">Player vs Player</option>
+        <option value="ai">Player vs Computer</option>
+      </select>
+
+      <div id="difficultyWrapper" style="display:none;">
+        <label for="difficultySelect">Tingkat Kesulitan</label>
+        <select id="difficultySelect">
+          <option value="normal">Normal</option>
+          <option value="hard">Hard</option>
+        </select>
+      </div>
+
+      <div class="controls-row" style="margin-top:10px;">
+        <button id="startBtn" style="display:none;">Start</button>
+        <button id="resetScoreBtn">Reset Score</button>
+      </div>
+
+      <p class="small-muted">Jika memilih Player vs Computer: atur tingkat kesulitan lalu klik Start.</p>
+    </div>
+  </div>
+
+  <script>
+    // Elements
+    const boardEl = document.getElementById('board');
+    const statusEl = document.getElementById('status');
+    const turnIndicatorEl = document.getElementById('turnIndicator');
+    const scoreXEl = document.getElementById('scoreX');
+    const scoreOEl = document.getElementById('scoreO');
+    const scoreDrawEl = document.getElementById('scoreDraw');
+    const modeSelect = document.getElementById('modeSelect');
+    const difficultyWrapper = document.getElementById('difficultyWrapper');
+    const difficultySelect = document.getElementById('difficultySelect');
+    const startBtn = document.getElementById('startBtn');
+    const resetScoreBtn = document.getElementById('resetScoreBtn');
+
+    // State
+    let board = []; // 9 cells: "" / "X" / "O"
+    let gameActive = false;
+    let currentPlayer = 'X';
+    let mode = modeSelect.value; // 'player' or 'ai'
+    let difficulty = difficultySelect.value || 'normal';
+    let scores = { X:0, O:0, Draw:0 };
+    let autoResetTimeout = null;
+
+    // winning combos
+    const wins = [
+      [0,1,2],[3,4,5],[6,7,8],
+      [0,3,6],[1,4,7],[2,5,8],
+      [0,4,8],[2,4,6]
+    ];
+
+    // ---------- UI helpers ----------
+    function renderEmptyBoardView() {
+      // show empty visual board but not active
+      boardEl.innerHTML = '';
+      for (let i=0;i<9;i++){
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        cell.textContent = '';
+        boardEl.appendChild(cell);
+      }
+    }
+
+    function createBoardElements() {
+      boardEl.innerHTML = '';
+      for (let i=0;i<9;i++){
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        cell.dataset.index = i;
+        cell.addEventListener('click', onCellClick);
+        boardEl.appendChild(cell);
+      }
+    }
+
+    function updateStatusText(txt){
+      statusEl.textContent = 'Status: ' + txt;
+    }
+
+    function updateTurnIndicator(){
+      turnIndicatorEl.textContent = 'Giliran: ' + currentPlayer;
+    }
+
+    function updateScoresUI(){
+      scoreXEl.textContent = scores.X;
+      scoreOEl.textContent = scores.O;
+      scoreDrawEl.textContent = scores.Draw;
+    }
+
+    // ---------- game lifecycle ----------
+    function prepareForModeChange(newMode){
+      mode = newMode;
+      clearAutoReset();
+
+      // if player mode: hide difficulty, hide start button, auto-start
+      if (mode === 'player'){
+        difficultyWrapper.style.display = 'none';
+        startBtn.style.display = 'none';
+        // start immediately
+        startGame();
+      } else { // ai mode
+        // show difficulty and start button, but DO NOT start automatically
+        difficultyWrapper.style.display = 'block';
+        startBtn.style.display = 'inline-block';
+        // clear board visually and wait for Start
+        boardEl.innerHTML = '';
+        renderEmptyBoardView();
+        gameActive = false;
+        updateStatusText('Atur tingkat kesulitan lalu klik Start');
+        turnIndicatorEl.textContent = 'Giliran: -';
+      }
+    }
+
+    function startGame(){
+      clearAutoReset();
+      // initialize board array and UI -> create interactive cells
+      board = ["","","","","","","","",""];
+      gameActive = true;
+      createBoardElements();
+
+      // read current mode/difficulty selections
+      mode = modeSelect.value;
+      difficulty = difficultySelect.value || 'normal';
+
+      // choose first player randomly
+      currentPlayer = Math.random() < 0.5 ? 'X' : 'O';
+      updateStatusText('Game berjalan');
+      updateTurnIndicator();
+
+      // if AI mode and AI starts, let AI move AFTER small delay
+      if (mode === 'ai' && currentPlayer === 'O'){
+        setTimeout(() => {
+          if (gameActive) aiMove();
+        }, 450);
+      }
+    }
+
+    function onCellClick(e){
+      if (!gameActive) return;
+      const idx = Number(e.currentTarget.dataset.index);
+      if (board[idx] !== '') return;
+      playerMove(idx);
+    }
+
+    function playerMove(idx){
+      if (!gameActive) return;
+      board[idx] = currentPlayer;
+      const cell = boardEl.querySelector(`[data-index='${idx}']`);
+      cell.textContent = currentPlayer;
+      cell.classList.add(currentPlayer.toLowerCase());
+      afterMove();
+    }
+
+    function afterMove(){
+      // check win/draw
+      const winner = checkWinner();
+      if (winner){
+        gameActive = false;
+        highlightWin(winner);
+        updateStatusText(`${winner} Menang!`);
+        scores[winner] = (scores[winner]||0) + 1;
+        updateScoresUI();
+        scheduleAutoReset();
+        return;
+      }
+      if (!board.includes('')) {
+        // draw
+        gameActive = false;
+        updateStatusText('Hasil: Seri');
+        scores.Draw++;
+        updateScoresUI();
+        scheduleAutoReset();
+        return;
+      }
+
+      // switch player
+      currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
+      updateTurnIndicator();
+
+      // if AI mode and now AI's turn -> trigger AI
+      if (mode === 'ai' && currentPlayer === 'O' && gameActive){
+        setTimeout(() => {
+          if (gameActive) aiMove();
+        }, 350);
+      }
+    }
+
+    function checkWinner(){
+      for (const combo of wins){
+        const [a,b,c] = combo;
+        if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+          return board[a]; // 'X' or 'O'
+        }
+      }
+      return null;
+    }
+
+    function highlightWin(player){
+      for (const combo of wins){
+        const [a,b,c] = combo;
+        if (board[a] && board[a] === board[b] && board[a] === board[c] && board[a] === player){
+          const cls = player === 'X' ? 'win-x' : 'win-o';
+          [a,b,c].forEach(i => {
+            const cell = boardEl.querySelector(`[data-index='${i}']`);
+            if (cell){
+              cell.classList.add(cls);
+              // ensure correct text color
+              cell.style.color = (player === 'X') ? '#1b5e20' : '#b71c1c';
+            }
+          });
+        }
+      }
+    }
+
+    function scheduleAutoReset(){
+      clearAutoReset();
+      autoResetTimeout = setTimeout(() => {
+        // After auto reset, if mode is ai, do not automatically start if we're in config-wait state.
+        // But we keep current mode: for ai, we auto-restart the game immediately (same behavior as before).
+        // If you prefer to wait for Start after each round in AI mode, change logic here.
+        startGame();
+      }, 3000);
+    }
+    function clearAutoReset(){
+      if (autoResetTimeout){
+        clearTimeout(autoResetTimeout);
+        autoResetTimeout = null;
+      }
+    }
+
+    // ---------- AI ----------
+    function aiMove(){
+      if (!gameActive) return;
+      let idx = null;
+      if (difficulty === 'normal'){
+        // random available
+        const avail = board.map((v,i)=> v === '' ? i : null).filter(v=>v!==null);
+        if (avail.length === 0) return;
+        idx = avail[Math.floor(Math.random()*avail.length)];
+      } else { // hard -> minimax
+        const result = minimax(board.slice(), 'O');
+        idx = result.index;
+      }
+      if (idx === undefined || idx === null) return;
+      board[idx] = 'O';
+      const cell = boardEl.querySelector(`[data-index='${idx}']`);
+      if (cell){
+        cell.textContent = 'O';
+        cell.classList.add('o');
+      }
+      afterMove();
+    }
+
+    // Minimax implementation for hard difficulty
+    function minimax(newBoard, player){
+      // available spots
+      const avail = newBoard.map((v,i) => v === '' ? i : null).filter(v=>v!==null);
+
+      // base cases
+      if (isWinning(newBoard, 'X')) return { score: -10 };
+      if (isWinning(newBoard, 'O')) return { score: 10 };
+      if (avail.length === 0) return { score: 0 };
+
+      const moves = [];
+      for (let i=0;i<avail.length;i++){
+        const move = {};
+        move.index = avail[i];
+        newBoard[avail[i]] = player;
+
+        if (player === 'O'){
+          const result = minimax(newBoard, 'X');
+          move.score = result.score;
+        } else {
+          const result = minimax(newBoard, 'O');
+          move.score = result.score;
+        }
+
+        newBoard[avail[i]] = '';
+        moves.push(move);
+      }
+
+      // choose best
+      let bestMove;
+      if (player === 'O'){
+        let bestScore = -Infinity;
+        for (let i=0;i<moves.length;i++){
+          if (moves[i].score > bestScore){
+            bestScore = moves[i].score;
+            bestMove = moves[i];
+          }
+        }
+      } else {
+        let bestScore = Infinity;
+        for (let i=0;i<moves.length;i++){
+          if (moves[i].score < bestScore){
+            bestScore = moves[i].score;
+            bestMove = moves[i];
+          }
+        }
+      }
+      return bestMove;
+    }
+
+    function isWinning(b, p){
+      return wins.some(c => c.every(i => b[i] === p));
+    }
+
+    // ---------- controls ----------
+    modeSelect.addEventListener('change', () => {
+      const newMode = modeSelect.value;
+      prepareForModeChange(newMode);
+    });
+
+    difficultySelect.addEventListener('change', () => {
+      difficulty = difficultySelect.value;
+      // do not auto-start; wait for Start click
+    });
+
+    startBtn.addEventListener('click', () => {
+      // start only when clicked (used for AI mode)
+      startGame();
+    });
+
+    resetScoreBtn.addEventListener('click', () => {
+      scores = { X:0, O:0, Draw:0 };
+      updateScoresUI();
+      // after resetting score, keep current mode and either start or show config
+      if (mode === 'player') startGame();
+      else {
+        // stay in AI-config state (do not auto-run)
+        mode = modeSelect.value;
+        difficultyWrapper.style.display = 'block';
+        startBtn.style.display = 'inline-block';
+        boardEl.innerHTML = '';
+        renderEmptyBoardView();
+        gameActive = false;
+        updateStatusText('Atur tingkat kesulitan lalu klik Start');
+        turnIndicatorEl.textContent = 'Giliran: -';
+      }
+    });
+
+    // ---------- initial load ----------
+    (function init(){
+      // default mode from select (likely 'player')
+      mode = modeSelect.value;
+      difficulty = difficultySelect.value || 'normal';
+      if (mode === 'player'){
+        difficultyWrapper.style.display = 'none';
+        startBtn.style.display = 'none';
+        startGame(); // auto start for PvP
+      } else {
+        // if page default is AI (unlikely), show config
+        difficultyWrapper.style.display = 'block';
+        startBtn.style.display = 'inline-block';
+        renderEmptyBoardView();
+        updateStatusText('Atur tingkat kesulitan lalu klik Start');
+      }
+      updateScoresUI();
+    })();
+  </script>
+</body>
+</html>
